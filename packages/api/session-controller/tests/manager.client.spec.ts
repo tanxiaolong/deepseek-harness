@@ -1591,6 +1591,38 @@ describe('connected generation', () => {
     })
     expect(manager.subagentAddress(S2)).toEqual(address)
   })
+
+  it('keeps cached cold titles visible when the reconnect list refresh fails', async ({ mock, remote }) => {
+    remote.session.list.mockResolvedValueOnce(ok({
+      items: [{ ...summary(S1), projections: {
+        kind: 'cached', asOfSeq: 4, values: { title: 'Cold cached' },
+      } }] as never[],
+    }))
+    const manager = makeManager(mock, remote)
+    try {
+      await manager.refreshList()
+      expect(manager.getListSnapshot().items[0]?.title).toBe('Cold cached')
+
+      remote.session.list.mockResolvedValueOnce(err(new RemoteError('gateway/internal', 'list unavailable', {})))
+      manager.handleConnected()
+      expect(manager.getListSnapshot().items[0]?.title).toBe('Cold cached')
+      await manager.refreshList()
+      expect(manager.getListSnapshot()).toMatchObject({ state: 'error' })
+      expect(manager.getListSnapshot().items[0]?.title).toBe('Cold cached')
+
+      // The first successful list still replaces the retained hints.
+      remote.session.list.mockResolvedValueOnce(ok({
+        items: [{ ...summary(S1), projections: {
+          kind: 'cached', asOfSeq: 5, values: { title: 'Fresh cached' },
+        } }] as never[],
+      }))
+      await manager.refreshList()
+      expect(manager.getListSnapshot()).toMatchObject({ state: 'idle' })
+      expect(manager.getListSnapshot().items[0]?.title).toBe('Fresh cached')
+    } finally {
+      await manager.dispose()
+    }
+  })
 })
 
 describe('running facts without UI reminders', () => {
@@ -1623,9 +1655,8 @@ describe('Session summary projection replacement', () => {
     await manager.refreshList()
     expect(manager.getListSnapshot().items[0]?.projectionValues).toHaveProperty('turnOutline')
 
-    // A reconnect clears every per-Session value store before pulling again, so
-    // the refreshed summary block is the row's only source: the excluded key
-    // cannot survive the replacement.
+    // A reconnect keeps cached hints only until the refreshed list lands; that
+    // list replaces the cached rows, so the excluded key cannot survive.
     remote.session.list.mockResolvedValueOnce(ok({
       items: [{ ...summary(S1), projections: { kind: 'cached', asOfSeq: 2, values: { title: 'fresh' } } }],
     }))

@@ -108,6 +108,8 @@ export class SessionManager {
   private listInflight: Promise<void> | null = null
   /** Active list request's mutation log; its identity also fences completion after reconnect. */
   private listMutations: SessionListMutation[] | null = null
+  /** A Host-generation reconnect retained cached list hints until the next successful list replaces them. */
+  private replaceCachedHints = false
   private readonly addresses = new Map<SessionId, SubagentAddress>()
   private readonly projectionLoads = new Map<SessionId, ProjectionLoad>()
   private readonly projectionInflight = new Map<SessionId, ProjectionInflight>()
@@ -429,6 +431,12 @@ export class SessionManager {
             session.handleBlank(this.effectiveBlank(s))
             session.handleRunning(s.running)
           }
+          // A reconnect kept cached list hints visible until this list lands;
+          // the refreshed row blocks replace them instead of merging over stale keys.
+          if (this.replaceCachedHints) {
+            this.replaceCachedHints = false
+            for (const store of this.projectionStores.values()) store.clearCached()
+          }
           // Land each row's projection block in the per-session value store
           // (cold titles surface without opening the session). A list block is
           // partial — only the keys its source holds — so an absent key never
@@ -730,12 +738,15 @@ export class SessionManager {
 
   /**
    * Repair one re-established Host-event generation with queryable baselines.
-   * Discard old projection cuts before new queries, including cold Sessions
-   * absent from the process-local control baseline.
+   * Discard sequenced projection cuts before new queries, including cold
+   * Sessions absent from the process-local control baseline. Cached list hints
+   * stay visible until the next successful list replaces them, so a failed
+   * list refresh does not blank cold Session titles.
    * Opened Session follow streams resume independently through API Gateway.
    */
   handleConnected(): void {
-    for (const store of this.projectionStores.values()) store.clear()
+    for (const store of this.projectionStores.values()) store.clearSequenced()
+    this.replaceCachedHints = true
     this.listMutations = null
     this.listInflight = null
     void this.refreshList()

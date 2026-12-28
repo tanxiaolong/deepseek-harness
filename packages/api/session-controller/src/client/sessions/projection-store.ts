@@ -172,7 +172,28 @@ export class ProjectionValueStore {
 
   /** Discard one Host generation's values and watermarks while preserving subscribed faces. */
   clear(): void {
+    this.clearSequenced()
+    this.clearCached()
+  }
+
+  /**
+   * Discard one Host generation's sequenced values and their watermarks while
+   * preserving cached list hints and subscribed faces. Cached hints carry no
+   * generation-bound watermark and yield to every sequenced write, so they
+   * remain valid until a fresh list or baseline replaces them.
+   */
+  clearSequenced(): void {
     for (const key of this.rows.keys()) {
+      if (this.rows.get(key)?.kind !== 'sequenced') continue
+      this.rows.delete(key)
+      this.changed(key)
+    }
+  }
+
+  /** Discard cached list hints while preserving sequenced values and subscribed faces. */
+  clearCached(): void {
+    for (const key of this.rows.keys()) {
+      if (this.rows.get(key)?.kind !== 'cached') continue
       this.rows.delete(key)
       this.changed(key)
     }

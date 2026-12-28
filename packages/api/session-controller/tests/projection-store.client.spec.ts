@@ -156,6 +156,21 @@ describe('Session projection value semantics', () => {
     }
   })
 
+  it('clears one generation\'s sequenced cuts without dropping cached hints, and clears cached hints alone', () => {
+    const store = new ProjectionValueStore()
+    store.applyCached({ title: 'Cached title' })
+    store.apply('test/marks', { marks: ['sequenced'] }, SessionSeq(4))
+
+    store.clearSequenced()
+    expect(store.get('title')).toBe('Cached title')
+    expect(store.get('test/marks')).toBeUndefined()
+    expect(store.seqOf('test/marks')).toBeUndefined()
+
+    store.clearCached()
+    expect(store.get('title')).toBeUndefined()
+    expect(store.values()).toEqual({})
+  })
+
   it('notifies the key face on change (batched) and not on dropped applications', async () => {
     const store = new ProjectionValueStore()
     let keyTicks = 0
